@@ -1,66 +1,668 @@
-# AV StitchFlow – simple tailor shop management
+# 🧵 AV StitchFlow – Simple Tailor Shop Management System
 
-Django + DRF + PostgreSQL backend · Next.js/TypeScript/Tailwind frontend · minimal Baileys connector · Groq AI replies.
+A modern tailor shop management system built to simplify daily shop operations, manage customers and orders, track garment progress, and communicate with customers through WhatsApp.
 
-## Architecture
+AV StitchFlow combines a Django REST API, Next.js frontend, PostgreSQL database, WhatsApp integration using Baileys, and Groq-powered AI replies.
+
+---
+
+## 📌 Overview
+
+AV StitchFlow helps tailor shops manage their complete order lifecycle from order creation to final delivery.
+
+The system provides:
+
+- Customer and order management.
+- Multiple garments under a single order.
+- Garment photo uploads.
+- Unique order numbers.
+- Public order tracking links.
+- Order status history.
+- Automatic WhatsApp notifications.
+- WhatsApp customer conversations.
+- AI Auto and Human chat modes.
+- Hindi and English support.
+
+**Core principle:** Django owns the business logic and all important application decisions. The WhatsApp connector only manages the WhatsApp connection and relays messages.
+
+---
+
+## ✨ Key Features
+
+| Feature | Description |
+|---|---|
+| Customer Management | Create, view and update customers. |
+| Order Management | Create and manage tailor shop orders. |
+| Multiple Garments | Add multiple garments to one order. |
+| Garment Photos | Attach optional garment photographs. |
+| Unique Order Number | Automatically generated order numbers. |
+| Order Tracking | Shareable public tracking links. |
+| Status History | Track every order status change. |
+| WhatsApp Notifications | Automatic customer updates. |
+| Notification Retry | Retry failed notifications. |
+| WhatsApp Inbox | Manage customer conversations. |
+| AI Auto Replies | Generate replies using Groq AI. |
+| Human Mode | Allow manual conversation management. |
+| Language Support | Hindi and English interface support. |
+| Dashboard | View shop-related information and statistics. |
+
+### Order Status Lifecycle
+
+Orders support the following statuses:
+
+1. RECEIVED
+2. CUTTING
+3. STITCHING
+4. READY
+5. DELIVERED
+
+Customers can receive WhatsApp updates as their order progresses.
+
+---
+
+## 🛠️ Technology Stack
+
+| Layer | Technologies |
+|---|---|
+| Frontend | Next.js, React, TypeScript |
+| Styling | Tailwind CSS |
+| Backend | Python, Django, Django REST Framework |
+| Database | PostgreSQL |
+| Development Database | SQLite (test/development configuration) |
+| Authentication | Django Token Authentication |
+| WhatsApp | Node.js, Express, Baileys |
+| AI Integration | Groq API |
+| API Communication | REST API, JSON |
+| Containerization | Docker, Docker Compose |
+| Version Control | Git, GitHub |
+
+---
+
+## 🏗️ System Architecture
+
+AV StitchFlow follows a backend-controlled architecture.
+
+The frontend communicates with Django through REST APIs. Django manages application logic, database operations, order status changes, notification records and AI interactions.
+
+The Baileys connector is a separate Node.js service responsible for maintaining the WhatsApp socket.
+
+```mermaid
+flowchart TD
+    A[Browser / Customer] --> B[Next.js Frontend]
+    B -->|REST API / Token| C[Django REST Backend]
+
+    C <--> D[(PostgreSQL Database)]
+
+    C -->|Send Message| E[Baileys Connector]
+    E <--> F[WhatsApp]
+
+    F -->|Incoming Message| E
+    E -->|Webhook + Shared Secret| C
+
+    C -->|AI Context Request| G[Groq API]
+    G -->|Generated Reply| C
 ```
-Browser (Next.js) ──REST/Token──▶ Django (all data + logic) ──▶ PostgreSQL
-                                   │  ▲                       ──▶ Groq API (read-only context)
-                      /send,/status│  │ /whatsapp/incoming (shared secret)
-                                   ▼  │
-                          Baileys connector (Node, stateless logic; session on a private volume)
+
+### Architecture Responsibilities
+
+**Next.js Frontend**
+- User interface and navigation.
+- Customer and order management screens.
+- Dashboard and inbox.
+- API communication.
+- Tracking page.
+
+**Django Backend**
+- Business logic and validation.
+- Authentication and authorization.
+- Shop-level data access.
+- Order and customer management.
+- Notification management.
+- WhatsApp message orchestration.
+- AI conversation handling.
+
+**PostgreSQL**
+- Persistent application data.
+- Customer and order records.
+- Conversations and messages.
+- Notification and status history.
+
+**Baileys Connector**
+- Maintains WhatsApp connection.
+- Handles QR-based device linking.
+- Relays incoming messages to Django.
+- Sends messages requested by Django.
+- Stores WhatsApp session data in its private volume.
+
+**Groq AI**
+- Generates customer conversation replies.
+- Uses the context supplied by Django.
+- Does not independently modify application data.
+
+---
+
+## 🔄 Order Management Workflow
+
+```mermaid
+flowchart TD
+    A[Owner Logs In] --> B[Create Customer]
+    B --> C[Create Order]
+    C --> D[Add Garments]
+    D --> E[Generate Order Number]
+    E --> F[Generate Tracking Token]
+    F --> G[Save Order]
+    G --> H[Send Received Notification]
+
+    H --> I[Cutting]
+    I --> J[Stitching]
+    J --> K[Ready for Pickup]
+    K --> L[Delivered]
+
+    I --> M[Status History]
+    J --> M
+    K --> M
+    L --> M
 ```
-Django owns every decision. The connector only holds the WhatsApp socket: it relays incoming messages to Django and sends what Django tells it. It is not reachable from the browser; session credentials never leave its volume.
 
-SRS handling: the SRS stack (Express/MongoDB/Clerk/Cloudinary) and the full garment/tailor workflow were replaced, by decision, with the simple scope. Kept from the SRS: shop-scoped data, unique order numbers (`AVC-2026-0001`), hashed random tracking tokens with revoke/regenerate and rate limiting, status history, notification log with duplicate protection and retry, no hard deletes, customer-visible data only on the tracking page, Hindi/English.
+### Order Tracking
 
-## Models
-Shop, ShopMember(user→shop), Customer(unique shop+mobile), Order(unique shop+number, token_hash), OrderItem(multiple garments + optional photo), StatusHistory, Notification(unique order+kind), Conversation(mode AI/HUMAN, needs_attention), Message(unique conversation+wa_id).
+Each order has a unique order number, for example:
 
-## API (`/api`, header `Authorization: Token …`)
-- `POST auth/login/` · `POST auth/logout/` · `GET me/` · `GET dashboard/`
-- `GET|POST customers/` (POST on an existing mobile returns the existing customer) · `PATCH customers/{id}/`
-- `GET|POST orders/` · `GET orders/{id}/` · `POST orders/{id}/set_status/` · `POST orders/{id}/regenerate_tracking/` · `POST orders/{id}/items/{item}/photo/` · `POST orders/{id}/notifications/{n}/retry/`
-- `GET conversations/` · `GET conversations/{id}/messages/` · `POST conversations/{id}/reply/` · `POST conversations/{id}/mode/` `{mode: AI|HUMAN}`
-- `GET whatsapp/status/` · `POST whatsapp/connect/` `{force?}` · `POST whatsapp/disconnect/`
-- `POST whatsapp/incoming/` (connector only, `x-api-key`)
-- Public: `GET track/{token}/`
+`AVC-2026-0001`
 
-## Environment variables
-See `.env.example`. Never commit `.env`. Production refuses to start with the default `SECRET_KEY`.
+The customer can use a public tracking link to view customer-visible order information.
 
-## Run locally
-```bash
-# 1. PostgreSQL
-createdb stitchflow            # or use docker compose up db
-# 2. Backend
-cd backend && pip install -r requirements.txt
-export $(grep -v '^#' ../.env | xargs)
+Tracking tokens are stored as hashes in the database. The original token is provided when the link is generated and is not stored in plain text.
+
+The owner can generate a new tracking link when required. Regenerating a link invalidates the previous token.
+
+---
+
+## 📲 WhatsApp Integration
+
+AV StitchFlow uses the Baileys library to connect a WhatsApp account.
+
+### Connection Process
+
+1. Start the WhatsApp connector.
+2. Open the application settings.
+3. Select Show QR.
+4. Open WhatsApp on the shop's phone.
+5. Navigate to Linked Devices.
+6. Scan the displayed QR code.
+7. Wait for the connection to become active.
+
+### Automatic Order Notifications
+
+The system supports status notifications for:
+
+| Order Status | WhatsApp Message |
+|---|---|
+| RECEIVED | Order received successfully |
+| CUTTING | Cutting has started |
+| STITCHING | Stitching is in progress |
+| READY | Order is ready for pickup |
+| DELIVERED | Order has been delivered |
+
+Notifications are logged against orders and protected against duplicate sends for the same order and notification type.
+
+Failed notifications can be retried.
+
+### WhatsApp Message Flow
+
+```mermaid
+sequenceDiagram
+    participant U as Owner
+    participant F as Next.js
+    participant D as Django
+    participant DB as PostgreSQL
+    participant C as Baileys Connector
+    participant W as WhatsApp
+
+    U->>F: Change Order Status
+    F->>D: POST set_status
+    D->>DB: Validate and Save Status
+    D->>DB: Create Status History
+    D->>DB: Create Notification Record
+    D->>C: Request Message Send
+    C->>W: Send WhatsApp Message
+    W-->>C: Send Result
+    C-->>D: Return Result
+    D->>DB: Update Notification Status
+```
+
+---
+
+## 🤖 AI Auto and Human Conversation Modes
+
+The inbox supports two conversation modes.
+
+| Mode | Behaviour |
+|---|---|
+| AI | Groq-powered AI replies to supported customer messages. |
+| HUMAN | Manual replies are controlled by the shop owner. |
+
+### Conversation Workflow
+
+```mermaid
+flowchart TD
+    A[Incoming WhatsApp Message] --> B[Django Receives Message]
+    B --> C{Conversation Mode}
+    C -->|AI| D[Prepare Customer Context]
+    D --> E[Groq API]
+    E --> F[Generate Reply]
+    F --> G[Send Reply Through Connector]
+
+    C -->|HUMAN| H[Notify Owner]
+    H --> I[Owner Sends Manual Reply]
+    I --> G
+
+    G --> J[Save Message]
+```
+
+### AI Limitations
+
+- AI uses the sender's own last five orders as its supported order context.
+- AI is designed for answering customer questions.
+- AI does not modify orders or other application data.
+- Questions about unsupported information, including prices and payments, are handed to the tailor.
+
+---
+
+## 🗄️ Database Design
+
+The application uses Django models with relational database relationships.
+
+| Model | Purpose |
+|---|---|
+| Shop | Stores shop information. |
+| ShopMember | Connects users with shops. |
+| Customer | Stores customer information. |
+| Order | Stores order details and tracking information. |
+| OrderItem | Stores garments belonging to an order. |
+| StatusHistory | Stores order status changes. |
+| Notification | Tracks outgoing notifications. |
+| Conversation | Stores conversation mode and attention state. |
+| Message | Stores WhatsApp conversation messages. |
+
+### Important Relationships
+
+- A shop has customers and orders.
+- A customer can have multiple orders.
+- An order can contain multiple garments.
+- An order can have multiple status history records.
+- An order can have multiple notification records.
+- A conversation belongs to a shop and customer.
+- A conversation contains multiple messages.
+
+Unique constraints help prevent duplicate shop/customer records, order numbers, notification types and WhatsApp message IDs.
+
+---
+
+## 🔌 API Overview
+
+API base path:
+
+`/api/`
+
+Authenticated API requests use:
+
+```http
+Authorization: Token YOUR_AUTH_TOKEN
+```
+
+### Authentication
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | `/api/auth/login/` | Login |
+| POST | `/api/auth/logout/` | Logout |
+| GET | `/api/me/` | Current user information |
+| GET | `/api/dashboard/` | Dashboard data |
+
+### Customer APIs
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/customers/` | List customers |
+| POST | `/api/customers/` | Create customer |
+| PATCH | `/api/customers/{id}/` | Update customer |
+
+Creating a customer with an existing mobile number within the same shop returns the existing customer.
+
+### Order APIs
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/orders/` | List orders |
+| POST | `/api/orders/` | Create order |
+| GET | `/api/orders/{id}/` | Retrieve order |
+| POST | `/api/orders/{id}/set_status/` | Update order status |
+| POST | `/api/orders/{id}/regenerate_tracking/` | Generate a new tracking link |
+| POST | `/api/orders/{id}/items/{item}/photo/` | Upload garment photo |
+| POST | `/api/orders/{id}/notifications/{n}/retry/` | Retry notification |
+
+### Conversation APIs
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/conversations/` | List conversations |
+| GET | `/api/conversations/{id}/messages/` | Get messages |
+| POST | `/api/conversations/{id}/reply/` | Send manual reply |
+| POST | `/api/conversations/{id}/mode/` | Change AI/Human mode |
+
+Example mode request:
+
+```json
+{
+  "mode": "AI"
+}
+```
+
+Supported values: `AI` and `HUMAN`.
+
+### WhatsApp APIs
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/whatsapp/status/` | Check connection status |
+| POST | `/api/whatsapp/connect/` | Connect WhatsApp |
+| POST | `/api/whatsapp/disconnect/` | Disconnect WhatsApp |
+| POST | `/api/whatsapp/incoming/` | Receive connector messages |
+
+The incoming endpoint is intended for the connector and uses an API key/shared-secret mechanism.
+
+### Public Tracking API
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/track/{token}/` | Public order tracking |
+
+Only customer-visible information should be exposed through public tracking.
+
+*Note: Refer to the actual Django URL configuration for exact request fields, response schemas and error codes.*
+
+---
+
+## 📁 Project Structure
+
+The main project is organized into three major application areas:
+
+```text
+AV-StitchFlow-Management/
+│
+├── backend/
+│   ├── config/
+│   ├── core/
+│   ├── manage.py
+│   ├── requirements.txt
+│   └── Dockerfile
+│
+├── frontend/
+│   ├── app/
+│   ├── components/
+│   ├── features/
+│   ├── public/
+│   ├── package.json
+│   └── ...
+│
+├── whatsapp-connector/
+│   ├── index.js
+│   ├── package.json
+│   └── ...
+│
+├── docs/
+│
+├── docker-compose.yml
+├── .env.example
+├── .gitignore
+└── README.md
+```
+
+*The tree is a high-level overview. Actual filenames and folders may vary with the current codebase.*
+
+---
+
+## ⚙️ Environment Configuration
+
+Create a local `.env` file using the provided example:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Configure the environment variables required by the project.
+
+Important configuration areas include:
+
+- Django secret key.
+- Database connection.
+- Debug and allowed hosts.
+- Frontend URL and CORS settings.
+- WhatsApp connector URL and shared secret.
+- WhatsApp session storage.
+- Groq API key.
+- Connector shop configuration.
+
+Never commit the real `.env` file or expose credentials.
+
+See `.env.example` for the exact variable names and expected configuration.
+
+---
+
+## 💻 Local Installation – Windows
+
+### Prerequisites
+
+Install the following:
+
+- Python
+- Node.js and npm
+- PostgreSQL
+- Git
+
+### 1. Clone the Repository
+
+```powershell
+git clone https://github.com/SKM2227229725/AV-StitchFlow-Management.git
+
+cd "AV-StitchFlow-Management"
+```
+
+### 2. Create Environment File
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Fill in the required configuration values.
+
+### 3. Setup PostgreSQL
+
+Create the database:
+
+```sql
+CREATE DATABASE stitchflow;
+```
+
+Configure the database credentials in `.env`.
+
+### 4. Setup Django Backend
+
+```powershell
+cd backend
+
+python -m venv venv
+
+.\venv\Scripts\Activate.ps1
+
+python -m pip install -r requirements.txt
+```
+
+Configure the environment variables in your PowerShell session or through the project's supported environment-loading mechanism.
+
+Run migrations:
+
+```powershell
 python manage.py migrate
-python manage.py setup_shop --username owner --password '…' --shop-name "AV-CLOTHS" --code AVC --phone +91XXXXXXXXXX
-python manage.py runserver 8000
-# 3. Connector
-cd whatsapp-connector && npm install && npm start
-# 4. Frontend
-cd frontend && npm install && npm run dev      # http://localhost:3000
 ```
-Tests: `cd backend && USE_SQLITE=1 DEBUG=1 python manage.py test` · `cd frontend && npm test && npm run typecheck && npm run build`
 
-## Deployment
-- `cp .env.example .env`, fill secrets, `docker compose up -d --build` (Postgres + Django + connector). Put HTTPS (Caddy/nginx) in front of Django; serve `/media/` through it. Do **not** publish the connector port.
-- Frontend: Vercel or `npm run build && npm start`, with `NEXT_PUBLIC_API_URL` pointing to the public API and Django `FRONTEND_URL` set to the site URL (used for CORS and tracking links).
-- Back up the `pgdata`, `media` and `wa_session` volumes.
+Create the shop owner:
 
-## Using it
-Log in → Settings → *Show QR* → WhatsApp ▸ Linked Devices ▸ Link a Device → scan. Save an order: the customer gets the confirmation. Changing status to *Ready for Pickup* sends the ready message once. Inbox: AI answers while *AI Auto*; sending a reply (or typing on the phone) switches to *Human*; only **Resume AI** switches back.
+```powershell
+python manage.py setup_shop --username owner --password "YOUR_PASSWORD" --shop-name "AV-CLOTHS" --code AVC --phone "+91XXXXXXXXXX"
+```
 
-## ⚠ Limitations
-- **Baileys is unofficial.** WhatsApp may restrict or ban the linked number; use a dedicated shop number. The SRS recommends the official Cloud API for production; Django's `core/whatsapp.py` is the only place to swap.
-- One connector = one WhatsApp number = the shop named in `WHATSAPP_SHOP_CODE`. Multi-shop WhatsApp needs one connector per shop.
-- Session credentials are protected by the private volume, not encrypted at rest.
-- Messages are sent inside the request (up to 15 s wait if WhatsApp is slow); failures are logged and retryable, never roll back the order. No background queue.
-- Tracking links are stored hashed, so they can only be shown once at creation; use *Make new link* later (this invalidates the old link). Retrying a failed confirmation also issues a fresh link.
-- Newer WhatsApp “LID” chats are only handled when Baileys supplies the phone number.
-- Garment photos are served by Django under unguessable-less paths; keep `/media/` behind your proxy if photos are sensitive.
-- AI never edits data; it answers only from the sender's own last 5 orders. Prices/payments are not stored, so such questions are handed to the tailor.
-- Single owner login per shop (no staff roles); no pagination on lists.
+Start Django:
+
+```powershell
+python manage.py runserver 0.0.0.0:8000
+```
+
+Backend URL:
+
+`http://127.0.0.1:8000/`
+
+### 5. Setup WhatsApp Connector
+
+Open another PowerShell terminal:
+
+```powershell
+cd whatsapp-connector
+
+npm install
+
+npm start
+```
+
+Make sure the connector's required environment variables are configured.
+
+Open application settings and scan the WhatsApp QR code using Linked Devices.
+
+### 6. Setup Frontend
+
+Open another terminal:
+
+```powershell
+cd frontend
+
+npm install
+
+npm run dev
+```
+
+Frontend URL:
+
+`http://localhost:3000`
+
+---
+
+## 🧪 Testing
+
+### Backend Tests
+
+Run from the backend directory:
+
+```powershell
+python manage.py check
+python manage.py test
+```
+
+SQLite-based test configuration:
+
+```powershell
+$env:USE_SQLITE = "1"
+$env:DEBUG = "1"
+
+python manage.py test
+```
+
+### Frontend Tests
+
+Run from the frontend directory:
+
+```powershell
+npm test
+npm run typecheck
+npm run build
+```
+
+Run the available checks before submitting changes.
+
+---
+
+## 🐳 Docker Deployment
+
+The project includes Docker-based deployment configuration.
+
+Create and configure the environment file:
+
+```bash
+cp .env.example .env
+```
+
+Configure production secrets and database settings before starting services.
+
+Build and start:
+
+```bash
+docker compose up -d --build
+```
+
+Check running services:
+
+```bash
+docker compose ps
+```
+
+View logs:
+
+```bash
+docker compose logs -f
+```
+
+### Production Deployment Recommendations
+
+- Use HTTPS through Caddy or Nginx.
+- Keep Django `DEBUG=False`.
+- Use a strong, unique Django `SECRET_KEY`.
+- Configure allowed hosts and CORS correctly.
+- Use PostgreSQL for persistent production data.
+- Do not expose the WhatsApp connector port publicly.
+- Store WhatsApp sessions on a private persistent volume.
+- Protect media files behind the appropriate access controls.
+- Back up PostgreSQL and media files.
+- Back up the WhatsApp session volume securely.
+
+### Persistent Volumes
+
+Important data to protect:
+
+| Volume | Purpose |
+|---|---|
+| `pgdata` | PostgreSQL database |
+| `media` | Uploaded garment photographs |
+| `wa_session` | WhatsApp session data |
+
+---
+
+## 🔐 Security Considerations
+
+AV StitchFlow includes security-related mechanisms such as:
+
+- Token-based API authentication.
+- Shop-scoped data access.
+- Hashed public tracking tokens.
+- Tracking token regeneration.
+- Duplicate notification protection.
+- Connector-to-backend shared-secret validation.
+- Environment-based configuration.
+- Private WhatsApp session volume.
+
+### Important Security Limitations
+
+- Baileys is an unofficial WhatsApp integration.
+- WhatsApp may restrict or ban numbers using unofficial integrations.
+- Session credentials are stored in a private volume but are not encrypted at rest.
+- Uploaded media paths should be protected through production proxy and access configuration.
+- Production secrets must never be
