@@ -1,0 +1,19 @@
+# Backend + PostgreSQL + WhatsApp connector. Run the frontend with `npm run build && npm start` or on Vercel.
+services:
+  db:
+    image: postgres:16
+    environment: { POSTGRES_DB: stitchflow, POSTGRES_USER: stitchflow, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}" }
+    volumes: [pgdata:/var/lib/postgresql/data]
+  backend:
+    build: ./backend
+    env_file: .env
+    environment: { POSTGRES_HOST: db }
+    ports: ["8000:8000"]
+    volumes: [media:/app/media]
+    depends_on: [db]
+  connector:
+    build: ./whatsapp-connector
+    env_file: .env
+    environment: { HOST: 0.0.0.0, DJANGO_INCOMING_URL: "http://backend:8000/api/whatsapp/incoming/", AUTH_DIR: /data/auth }
+    volumes: [wa_session:/data]   # persistent WhatsApp session; internal network only (no published port)
+volumes: { pgdata: {}, media: {}, wa_session: {} }

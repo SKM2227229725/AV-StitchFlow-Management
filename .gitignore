@@ -1,0 +1,30 @@
+.env
+.env.*
+!.env.example
+**/venv/
+**/__pycache__/
+*.pyc
+**/node_modules/
+**/.next/
+*.sqlite3
+*.db
+*.tsbuildinfo
+sessions/
+
+# WhatsApp authentication and session data
+whatsapp-connector/auth/
+whatsapp-connector/auth_backup/
+
+# Local secrets and generated files
+.env
+.env.*
+!.env.example
+**/venv/
+**/__pycache__/
+*.pyc
+**/node_modules/
+**/.next/
+*.sqlite3
+*.db
+*.tsbuildinfo
+sessions/
