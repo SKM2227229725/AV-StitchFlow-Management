@@ -87,7 +87,9 @@ class StatusHistory(models.Model):
 
 
 class Notification(models.Model):
-    RECEIVED, READY = "RECEIVED", "READY"
+    RECEIVED, CUTTING, STITCHING, READY, DELIVERED = (
+    "RECEIVED", "CUTTING", "STITCHING", "READY", "DELIVERED"
+)
     PENDING, SENDING, SENT, FAILED = "PENDING", "SENDING", "SENT", "FAILED"
     order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name="notifications")
     kind = models.CharField(max_length=10)
