@@ -3,6 +3,18 @@
 // Baileys v7 (ES Modules)
 // Django owns all business logic and data.
 
+
+import dotenv from 'dotenv';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+dotenv.config({
+  path: path.resolve(__dirname, '../.env')
+});
+
 import fs from 'node:fs';
 import express from 'express';
 import pino from 'pino';
