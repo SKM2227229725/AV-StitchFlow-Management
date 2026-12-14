@@ -4,7 +4,8 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { ReactNode, useEffect, useState } from "react";
-import { api, getToken } from "@/lib/api";
+import { UserButton, useAuth } from "@clerk/nextjs";
+import { api } from "@/lib/api";
 import { useT } from "@/lib/i18n";
 
 const NAV = [
@@ -21,19 +22,21 @@ export default function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const router = useRouter();
 
+  const { isLoaded, isSignedIn } = useAuth();
   const [ok, setOk] = useState(false);
   const [shop, setShop] = useState("");
 
   useEffect(() => {
-    if (!getToken()) {
-      router.replace("/login");
+    if (!isLoaded) return;
+    if (!isSignedIn) {
+      router.replace("/sign-in");
     } else {
       setOk(true);
       api("/me/")
         .then((m) => setShop(m.shop.name))
         .catch(() => {});
     }
-  }, [router]);
+  }, [isLoaded, isSignedIn, router]);
 
   if (!ok) return null;
 
@@ -73,16 +76,7 @@ export default function Shell({ children }: { children: ReactNode }) {
             {lang === "en" ? "हिन्दी" : "English"}
           </button>
 
-          <button
-            className="text-sm text-slate-600 hover:text-red-600"
-            onClick={async () => {
-              await api("/auth/logout/", { method: "POST" }).catch(() => {});
-              localStorage.removeItem("token");
-              router.replace("/login");
-            }}
-          >
-            {t("logout")}
-          </button>
+          <UserButton afterSignOutUrl="/sign-in" />
         </div>
       </header>
 
