@@ -1,12 +1,15 @@
 
 import hmac
 import secrets
+from django.core.mail import EmailMessage
+from django.core.validators import validate_email
 
 from django.conf import settings
 from django.contrib.auth import authenticate
 from django.db import transaction
 from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 
 from rest_framework import mixins, permissions, viewsets
 from rest_framework.authtoken.models import Token
@@ -31,6 +34,7 @@ from .models import (
     Notification,
     Order,
     OrderItem,
+    Shop,
     StatusHistory,
     hash_token,
     normalize_mobile,
@@ -73,14 +77,21 @@ def login(request):
     )
 
     if not user or not hasattr(user, "membership"):
-        return err("Wrong username or password.", "AUTHENTICATION_REQUIRED", 401)
+        return err(
+            "Wrong username or password.",
+            "AUTHENTICATION_REQUIRED",
+            401,
+        )
 
     token, _ = Token.objects.get_or_create(user=user)
     shop = user.membership.shop
 
     return Response({
         "token": token.key,
-        "shop": {"id": shop.id, "name": shop.name},
+        "shop": {
+            "id": shop.id,
+            "name": shop.name,
+        },
     })
 
 
@@ -147,6 +158,7 @@ class CustomerViewSet(viewsets.ModelViewSet):
 
         if query:
             digits = "".join(ch for ch in query if ch.isdigit())
+
             qs = qs.filter(
                 Q(name__icontains=query)
                 | Q(mobile__contains=digits or "\0")
@@ -157,6 +169,7 @@ class CustomerViewSet(viewsets.ModelViewSet):
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+
         data = serializer.validated_data
 
         obj, created = Customer.objects.get_or_create(
@@ -206,6 +219,7 @@ class OrderViewSet(
 
         if params.get("q"):
             query = params["q"]
+
             qs = qs.filter(
                 Q(number__icontains=query)
                 | Q(customer__name__icontains=query)
@@ -234,8 +248,6 @@ class OrderViewSet(
         data = serializer.validated_data
         shop = shop_of(request)
 
-        from .models import Shop
-
         with transaction.atomic():
             customer, _ = Customer.objects.get_or_create(
                 shop=shop,
@@ -257,9 +269,8 @@ class OrderViewSet(
             locked_shop.order_counter += 1
             locked_shop.save(update_fields=["order_counter"])
 
+            # Generate a secure tracking token.
             token = secrets.token_urlsafe(32)
-
-            from django.utils import timezone
 
             order = Order.objects.create(
                 shop=shop,
@@ -270,6 +281,11 @@ class OrderViewSet(
                 ),
                 expected_delivery=data["expected_delivery"],
                 token_hash=hash_token(token),
+
+                # Store the original token so future status
+                # notifications can reuse the same tracking link.
+                tracking_token=token,
+
                 created_by=request.user,
             )
 
@@ -304,7 +320,9 @@ class OrderViewSet(
             return err("Unknown status.")
 
         with transaction.atomic():
-            order = Order.objects.select_for_update().get(pk=order.pk)
+            order = Order.objects.select_for_update().get(
+                pk=order.pk
+            )
 
             if order.status == new:
                 return err(
@@ -338,10 +356,13 @@ class OrderViewSet(
     @action(detail=True, methods=["post"])
     def regenerate_tracking(self, request, pk=None):
         order = self.get_object()
+
+        # Generate a new token and invalidate the previous link.
         token = secrets.token_urlsafe(32)
 
         Order.objects.filter(pk=order.pk).update(
-            token_hash=hash_token(token)
+            token_hash=hash_token(token),
+            tracking_token=token,
         )
 
         return Response({
@@ -395,7 +416,7 @@ class OrderViewSet(
 
 
 class TrackView(APIView):
-    """Public: no login. Exposes only customer-visible fields of the one order."""
+    """Public tracking endpoint. Does not require login."""
 
     authentication_classes = []
     permission_classes = [permissions.AllowAny]
@@ -585,7 +606,7 @@ def wa_disconnect(request):
 @authentication_classes([])
 @permission_classes([permissions.AllowAny])
 def wa_incoming(request):
-    """Called by the Baileys connector only (shared secret)."""
+    """Called by the Baileys connector using a shared secret."""
 
     key = request.headers.get("x-api-key", "")
 
@@ -596,7 +617,11 @@ def wa_incoming(request):
             settings.CONNECTOR_API_KEY,
         )
     ):
-        return err("Forbidden.", "PERMISSION_DENIED", 403)
+        return err(
+            "Forbidden.",
+            "PERMISSION_DENIED",
+            403,
+        )
 
     shop = whatsapp.connector_shop()
     text = (request.data.get("text") or "").strip()
@@ -618,3 +643,87 @@ def wa_incoming(request):
         )
 
     return Response({"ok": True})
+
+class ContactThrottle(ScopedRateThrottle):
+    scope_attr = "throttle_scope"
+
+    def allow_request(self, request, view):
+        view.throttle_scope = "contact"
+        return super().allow_request(request, view)
+
+
+@api_view(["POST"])
+@authentication_classes([])
+@permission_classes([permissions.AllowAny])
+@throttle_classes([ContactThrottle])
+def contact(request):
+    name = str(request.data.get("name", "")).strip()
+    email = str(request.data.get("email", "")).strip()
+    phone = str(request.data.get("phone", "")).strip()
+    subject = str(request.data.get("subject", "")).strip()
+    message = str(request.data.get("message", "")).strip()
+
+    if not all([name, email, subject, message]):
+        return err("Please fill all required fields.")
+
+    if len(name) > 100 or len(subject) > 150:
+        return err("Name or subject is too long.")
+
+    if len(message) > 5000:
+        return err("Message must be under 5000 characters.")
+
+    if len(phone) > 25:
+        return err("Invalid phone number.")
+
+    try:
+        validate_email(email)
+    except Exception:
+        return err("Please enter a valid email address.")
+
+    if not settings.EMAIL_HOST_USER or not settings.EMAIL_HOST_PASSWORD:
+        return err(
+            "Email service is not configured.",
+            "EMAIL_NOT_CONFIGURED",
+            503,
+        )
+
+    receiver = settings.CONTACT_RECEIVER_EMAIL
+
+    if not receiver:
+        return err("Contact receiver email is not configured.", http=503)
+
+    email_body = f"""
+New Contact Form Submission - AV StitchFlow
+
+Name: {name}
+Email: {email}
+Phone: {phone or "Not provided"}
+Subject: {subject}
+
+Message:
+{message}
+"""
+
+    try:
+        mail = EmailMessage(
+            subject=f"AV StitchFlow Contact: {subject}",
+            body=email_body,
+            from_email=settings.DEFAULT_FROM_EMAIL,
+            to=[receiver],
+            reply_to=[email],
+        )
+
+        mail.send(fail_silently=False)
+
+        return Response({
+            "success": True,
+            "message": "Your message has been sent successfully.",
+        })
+
+    except Exception:
+        return err(
+            "Unable to send your message right now. Please try again later.",
+            "EMAIL_SEND_FAILED",
+            503,
+        )
+
