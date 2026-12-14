@@ -39,9 +39,9 @@ def create_workspace(request):
     if not name:
         return Response({"detail": "Workspace name is required."}, status=status.HTTP_400_BAD_REQUEST)
 
-    if ShopMember.objects.filter(user=request.user, status=ShopMember.Status.ACTIVE).count() >= 3:
+    if ShopMember.objects.filter(user=request.user, status=ShopMember.Status.ACTIVE).exists():
         return Response(
-            {"detail": "Maximum of 3 workspaces per user reached."},
+            {"detail": "You already belong to an active workspace.", "code": "WORKSPACE_EXISTS"},
             status=status.HTTP_400_BAD_REQUEST,
         )
 
