@@ -1,15 +1,39 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, setActiveWorkspaceId } from "@/lib/api";
 
 export default function OnboardingPage() {
   const router = useRouter();
+  const [checking, setChecking] = useState(true);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    api<{ shop?: { id: number } }>("/me/")
+      .then((me) => {
+        if (me?.shop?.id) {
+          setActiveWorkspaceId(me.shop.id);
+          router.replace("/");
+        } else {
+          setChecking(false);
+        }
+      })
+      .catch(() => {
+        setChecking(false);
+      });
+  }, [router]);
+
+  if (checking) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 text-sm text-slate-500">
+        Loading workspace...
+      </div>
+    );
+  }
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();

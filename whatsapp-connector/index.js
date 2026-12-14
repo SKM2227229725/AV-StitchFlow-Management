@@ -130,6 +130,16 @@ async function start() {
           console.error(
             'WhatsApp session logged out. Existing auth files have been preserved.'
           );
+        } else if (code === DisconnectReason.badSession) {
+          state = {
+            status: 'disconnected',
+            qr: null,
+            phone: null,
+            error: 'badSession'
+          };
+          console.error(
+            'WhatsApp badSession (500). Stopped auto-reconnect; existing auth files have been preserved.'
+          );
         } else if (!stopping) {
           state.status = 'connecting';
 

@@ -115,13 +115,13 @@ class ClerkAuthAndTenantTests(APITestCase):
     def test_workspace_creation_limit_and_isolation(self):
         token_a = make_token(sub="user_a")
         self._auth(token_a)
-        for i in range(3):
-            res = self.client.post("/api/workspaces/", {"name": f"Shop {i}"}, format="json")
-            self.assertEqual(res.status_code, 201)
-            self.assertEqual(res.data["role"], "OWNER")
+        res = self.client.post("/api/workspaces/", {"name": "Shop 0"}, format="json")
+        self.assertEqual(res.status_code, 201)
+        self.assertEqual(res.data["role"], "OWNER")
 
-        res4 = self.client.post("/api/workspaces/", {"name": "Shop 4"}, format="json")
-        self.assertEqual(res4.status_code, 400)
+        res2 = self.client.post("/api/workspaces/", {"name": "Shop 2"}, format="json")
+        self.assertEqual(res2.status_code, 400)
+        self.assertEqual(res2.data.get("code"), "WORKSPACE_EXISTS")
 
         # User B creates their own workspace and customer
         token_b = make_token(sub="user_b")
@@ -217,3 +217,40 @@ class ClerkAuthAndTenantTests(APITestCase):
         self.client.credentials()
         self.assertEqual(self.client.get("/api/track/invalid-token/").status_code, 404)
         self.assertEqual(self.client.post("/api/whatsapp/incoming/", {}).status_code, 403)
+
+    @override_settings(WHATSAPP_SHOP_CODE="AVC", CONNECTOR_API_KEY="test-connector-key")
+    def test_whatsapp_status_connect_and_send_receive_for_avc(self):
+        shop = Shop.objects.create(name="AV StitchFlow", code="AVC")
+        owner = User.objects.create_user(username="shailesh123", email="shailesh91199477@gmail.com")
+        ClerkIdentity.objects.create(user=owner, clerk_user_id="sub_avc_owner", email="shailesh91199477@gmail.com")
+        ShopMember.objects.create(user=owner, shop=shop, role="OWNER", status="ACTIVE")
+
+        self._auth(make_token(sub="sub_avc_owner"), workspace_id=shop.id)
+
+        with patch("core.whatsapp.status", return_value={"connected": True, "phone": "919999999999"}):
+            res = self.client.get("/api/whatsapp/status/")
+            self.assertEqual(res.status_code, 200)
+            self.assertTrue(res.data["connected"])
+
+        with patch("core.whatsapp.connect", return_value={"connected": False, "qr": "data:image/png;base64,QR"}):
+            res = self.client.post("/api/whatsapp/connect/", {}, format="json")
+            self.assertEqual(res.status_code, 200)
+            self.assertIn("qr", res.data)
+
+        # Incoming webhook
+        self.client.credentials(HTTP_X_API_KEY="test-connector-key")
+        inc = self.client.post(
+            "/api/whatsapp/incoming/",
+            {"from": "+919876543210", "text": "Hello", "message_id": "msg_1"},
+            format="json",
+        )
+        self.assertEqual(inc.status_code, 200)
+
+        # Send reply via ConversationViewSet
+        self._auth(make_token(sub="sub_avc_owner"), workspace_id=shop.id)
+        convs = self.client.get("/api/conversations/").data
+        self.assertGreaterEqual(len(convs), 1)
+        conv_id = convs[0]["id"]
+        with patch("core.whatsapp.send_text", return_value={"ok": True, "id": "out_1"}):
+            rep = self.client.post(f"/api/conversations/{conv_id}/reply/", {"text": "Hi!"}, format="json")
+            self.assertEqual(rep.status_code, 200)
