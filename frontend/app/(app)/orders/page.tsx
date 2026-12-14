@@ -90,11 +90,6 @@ function OrdersContent() {
       <PageHeader
         title={t("orders")}
         subtitle="Track and manage all customer stitching orders."
-        action={
-          <Link href="/orders/new">
-            <Button>{t("newOrder")}</Button>
-          </Link>
-        }
       />
 
       <div className="space-y-3">

@@ -37,6 +37,24 @@ function renderMessage(body: string, shortenTracking = false) {
   });
 }
 
+function formatPhone(raw?: string): string {
+  if (!raw) return "";
+  const digits = raw.replace(/\D/g, "");
+  if (!digits) return raw;
+  if (digits.length === 12 && digits.startsWith("91")) {
+    return `+91 ${digits.slice(2, 7)} ${digits.slice(7)}`;
+  }
+  if (digits.length === 10) {
+    return `+91 ${digits.slice(0, 5)} ${digits.slice(5)}`;
+  }
+  return `+${digits}`;
+}
+
+function getConvLabel(c: any): string {
+  const name = (c?.customer_name || c?.customer?.name || "").trim();
+  return name || formatPhone(c?.phone) || "Customer";
+}
+
 function formatTime(iso?: string): string {
   if (!iso) return "";
   const d = new Date(iso);
@@ -136,7 +154,8 @@ export default function Inbox() {
           ) : (
             convs.map((c) => {
               const active = sel?.id === c.id;
-              const name = c.customer?.name || c.phone || "Customer";
+              const rawName = (c.customer_name || c.customer?.name || "").trim();
+              const label = getConvLabel(c);
               const isHuman = c.mode === "HUMAN";
               return (
                 <button
@@ -147,10 +166,10 @@ export default function Inbox() {
                     active ? "bg-indigo-50/70" : "hover:bg-slate-50"
                   }`}
                 >
-                  <Avatar name={name} />
+                  <Avatar name={rawName} />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="truncate text-sm font-medium text-slate-900">{name}</span>
+                      <span className="truncate text-sm font-medium text-slate-900">{label}</span>
                       {c.needs_attention && (
                         <span
                           aria-label="Needs attention"
@@ -205,12 +224,12 @@ export default function Inbox() {
                   >
                     ←
                   </button>
-                  <Avatar name={sel.customer?.name || sel.phone || "C"} />
+                  <Avatar name={(sel.customer_name || sel.customer?.name || "").trim()} />
                   <div className="min-w-0">
                     <div className="truncate text-sm font-semibold text-slate-900">
-                      {sel.customer?.name || sel.phone}
+                      {getConvLabel(sel)}
                     </div>
-                    <div className="text-xs text-slate-500 tabular-nums">{sel.phone}</div>
+                    <div className="text-xs text-slate-500 tabular-nums">{formatPhone(sel.phone)}</div>
                   </div>
                 </div>
 
@@ -246,15 +265,13 @@ export default function Inbox() {
                       )}
 
                       {isSystem ? (
-                        <div className="mx-auto max-w-md rounded-lg border border-slate-200 bg-slate-100/80 px-3.5 py-2 text-center">
-                          <div className="text-[11px] font-medium text-slate-500">
-                            Automatic message
+                        <div className="mx-auto max-w-md rounded-lg border border-slate-200 bg-slate-100/80 px-3.5 py-2.5 text-left">
+                          <div className="flex items-center justify-between gap-3 text-xs text-slate-500">
+                            <span className="font-medium">Automatic message</span>
+                            <span className="tabular-nums">{formatTime(m.created_at)}</span>
                           </div>
-                          <div className="mt-0.5 text-xs text-slate-700 whitespace-pre-line">
+                          <div className="mt-1 text-xs text-slate-700 whitespace-pre-line">
                             {renderMessage(m.body || "", true)}
-                          </div>
-                          <div className="mt-1 text-[10px] text-slate-400 tabular-nums">
-                            {formatTime(m.created_at)}
                           </div>
                         </div>
                       ) : (

@@ -9,17 +9,10 @@ import { useT } from "@/lib/i18n";
 
 type NavItem = { href: string; labelKey: string; badge?: number };
 
-function getBreadcrumb(path: string, t: (k: string) => string): string {
-  if (path === "/") return t("dashboard");
-  if (path === "/orders") return t("orders");
+function getBreadcrumb(path: string, shop: string, t: (k: string) => string): string {
   if (path === "/orders/new") return `${t("orders")} / ${t("newOrder")}`;
   if (path.startsWith("/orders/")) return `${t("orders")} / #${path.split("/")[2]}`;
-  if (path === "/customers") return t("customers");
-  if (path === "/inbox") return t("inbox");
-  if (path === "/contact") return t("contact");
-  if (path === "/members") return "Members";
-  if (path === "/settings") return t("settings");
-  return "AV StitchFlow";
+  return shop || "AV StitchFlow";
 }
 
 function formatRole(role: string): string {
@@ -124,13 +117,13 @@ export default function Shell({ children }: { children: ReactNode }) {
           </p>
         </div>
 
-        <nav aria-label="Main navigation" className="p-3 space-y-5">
-          {groups.map((group) => (
-            <div key={group.label}>
+        <nav aria-label="Main navigation" className="p-3">
+          {groups.map((group, gIdx) => (
+            <div key={group.label} className={gIdx > 0 ? "mt-4" : ""}>
               <p className="px-2.5 mb-1.5 text-xs font-medium text-slate-500">
                 {group.label}
               </p>
-              <ul className="space-y-0.5">
+              <ul className="space-y-2">
                 {group.items.map((item) => {
                   const active = isActive(item.href);
                   const label = item.labelKey === "members" ? "Members" : t(item.labelKey);
@@ -139,7 +132,7 @@ export default function Shell({ children }: { children: ReactNode }) {
                       <Link
                         href={item.href}
                         aria-current={active ? "page" : undefined}
-                        className={`flex min-h-[40px] items-center justify-between rounded-md px-2.5 py-2 text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                        className={`flex h-10 items-center justify-between rounded-md px-2.5 text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
                           active
                             ? "border-l-2 border-indigo-600 bg-indigo-50/70 text-indigo-700"
                             : "border-l-2 border-transparent text-slate-700 hover:bg-slate-50 hover:text-slate-900"
@@ -162,14 +155,10 @@ export default function Shell({ children }: { children: ReactNode }) {
       </div>
 
       <div className="border-t border-slate-200 px-4 py-3 flex items-center justify-between gap-2">
-        <span className="truncate text-xs font-medium text-slate-700">
-          {shop || "AV StitchFlow"}
+        <span className="text-xs font-medium text-slate-600">
+          {role ? formatRole(role) : "Member"}
         </span>
-        {role && (
-          <span className="shrink-0 text-xs text-slate-500">
-            {formatRole(role)}
-          </span>
-        )}
+        <span className="text-xs text-slate-400">v1.0</span>
       </div>
     </div>
   );
@@ -221,8 +210,8 @@ export default function Shell({ children }: { children: ReactNode }) {
             <span className="truncate text-sm font-medium text-slate-700 lg:hidden">
               {shop || "AV StitchFlow"}
             </span>
-            <span className="hidden lg:inline truncate text-sm font-medium text-slate-700">
-              {getBreadcrumb(path, t)}
+            <span className="hidden lg:inline truncate text-sm text-slate-500">
+              {getBreadcrumb(path, shop, t)}
             </span>
           </div>
 

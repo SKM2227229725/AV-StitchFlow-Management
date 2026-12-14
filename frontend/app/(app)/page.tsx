@@ -135,14 +135,7 @@ export default function Dashboard() {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title={t("dashboard")}
-        action={
-          <Link href="/orders/new">
-            <Button>{t("newOrder")}</Button>
-          </Link>
-        }
-      />
+      <PageHeader title={t("dashboard")} />
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
         {statCards.map((c) => (

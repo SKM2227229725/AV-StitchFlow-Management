@@ -34,6 +34,8 @@ const ROLE_LABEL: Record<string, string> = {
 export default function MembersPage() {
   const [members, setMembers] = useState<Member[]>([]);
   const [myRole, setMyRole] = useState<string>("");
+  const [myUsername, setMyUsername] = useState<string>("");
+  const [myEmail, setMyEmail] = useState<string>("");
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<"ADMIN" | "STAFF">("STAFF");
   const [inviteToken, setInviteToken] = useState("");
@@ -47,6 +49,8 @@ export default function MembersPage() {
     try {
       const me = await api("/me/");
       setMyRole(me.role);
+      setMyUsername(me.username || "");
+      setMyEmail(me.email || "");
       const list = await api<Member[]>("/workspaces/members/");
       setMembers(list);
     } catch (err: any) {
@@ -99,6 +103,8 @@ export default function MembersPage() {
     }
   }
 
+  const ownerCount = members.filter((m) => m.role === "OWNER" && m.status === "ACTIVE").length;
+
   const columns: Column<Member>[] = [
     {
       key: "member",
@@ -129,7 +135,14 @@ export default function MembersPage() {
       header: "Role",
       className: "text-right",
       render: (m) => {
-        const canEdit = myRole === "OWNER" || (myRole === "ADMIN" && m.role !== "OWNER");
+        const isSelf =
+          (myEmail && m.email && m.email.toLowerCase() === myEmail.toLowerCase()) ||
+          (myUsername && m.username === myUsername);
+        const isLastOwner = m.role === "OWNER" && ownerCount <= 1;
+        const canEdit =
+          !isSelf &&
+          !isLastOwner &&
+          (myRole === "OWNER" || (myRole === "ADMIN" && m.role !== "OWNER"));
         if (!canEdit) {
           return <span className="text-xs text-slate-500">{ROLE_LABEL[m.role] || m.role}</span>;
         }
