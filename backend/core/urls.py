@@ -1,7 +1,7 @@
 
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
-from . import views
+from . import views, workspace_views
 
 router = DefaultRouter()
 
@@ -14,6 +14,13 @@ urlpatterns = [
     path("auth/logout/", views.logout),
     path("me/", views.me),
     path("dashboard/", views.dashboard),
+
+    # Workspaces, members & invitations
+    path("workspaces/", workspace_views.create_workspace),
+    path("workspaces/members/", workspace_views.list_members),
+    path("workspaces/members/<int:member_id>/", workspace_views.manage_member),
+    path("workspaces/invitations/", workspace_views.create_invitation),
+    path("workspaces/invitations/accept/", workspace_views.accept_invitation),
 
     path("track/<str:token>/", views.TrackView.as_view()),
 

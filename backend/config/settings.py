@@ -107,17 +107,44 @@ MEDIA_ROOT = Path(
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 DATA_UPLOAD_MAX_MEMORY_SIZE = 8 * 1024 * 1024
 
+from corsheaders.defaults import default_headers
+
 FRONTEND_URL = env(
     "FRONTEND_URL",
     "http://localhost:3000"
 ).rstrip("/")
 
 CORS_ALLOWED_ORIGINS = [FRONTEND_URL]
+CORS_ALLOW_HEADERS = list(default_headers) + [
+    "x-workspace-id",
+]
+
+CLERK_ISSUER = env("CLERK_ISSUER", "").rstrip("/")
+CLERK_JWKS_URL = env("CLERK_JWKS_URL", "")
+CLERK_SECRET_KEY = env("CLERK_SECRET_KEY", "")
+_azp_raw = env("CLERK_AUTHORIZED_PARTIES", FRONTEND_URL)
+CLERK_AUTHORIZED_PARTIES = [p.strip().rstrip("/") for p in _azp_raw.split(",") if p.strip()]
+LEGACY_OWNER_EMAIL = env("LEGACY_OWNER_EMAIL", "").strip().lower()
+LEGACY_TOKEN_AUTH = env("LEGACY_TOKEN_AUTH", "0") == "1"
+
+if not DEBUG:
+    _missing = [
+        k for k, v in (
+            ("CLERK_ISSUER", CLERK_ISSUER),
+            ("CLERK_JWKS_URL", CLERK_JWKS_URL),
+            ("CLERK_SECRET_KEY", CLERK_SECRET_KEY),
+            ("FRONTEND_URL", FRONTEND_URL),
+        ) if not v
+    ]
+    if _missing:
+        raise RuntimeError(f"Missing required production Clerk settings: {', '.join(_missing)}")
+
+_auth_classes = ["core.authentication.ClerkJWTAuthentication"]
+if LEGACY_TOKEN_AUTH:
+    _auth_classes.append("rest_framework.authentication.TokenAuthentication")
 
 REST_FRAMEWORK = {
-    "DEFAULT_AUTHENTICATION_CLASSES": [
-        "rest_framework.authentication.TokenAuthentication"
-    ],
+    "DEFAULT_AUTHENTICATION_CLASSES": _auth_classes,
     "DEFAULT_PERMISSION_CLASSES": [
         "core.permissions.IsShopMember"
     ],
@@ -128,6 +155,7 @@ REST_FRAMEWORK = {
         "track": "30/min",
         "login": "10/min",
         "contact": "5/hour",
+        "workspace_create": "5/hour",
     },
 }
 

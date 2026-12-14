@@ -28,6 +28,7 @@ from rest_framework.views import APIView
 from . import notify, whatsapp
 from .permissions import IsShopMember  # noqa
 from .inbox import handle_incoming, send_logged
+from .permissions import IsWorkspaceAdminOrOwner, resolve_workspace
 from .models import (
     Conversation,
     Customer,
@@ -51,7 +52,7 @@ from .serializers import (
 
 
 def shop_of(request):
-    return request.user.membership.shop
+    return resolve_workspace(request).shop
 
 
 class LoginThrottle(ScopedRateThrottle):
@@ -71,12 +72,23 @@ def err(msg, code="INVALID_INPUT", http=400):
 @permission_classes([permissions.AllowAny])
 @throttle_classes([LoginThrottle])
 def login(request):
+    if not getattr(settings, "LEGACY_TOKEN_AUTH", False):
+        return Response({"detail": "Not found."}, status=404)
+
     user = authenticate(
         username=request.data.get("username", ""),
         password=request.data.get("password", ""),
     )
 
-    if not user or not hasattr(user, "membership"):
+    membership = (
+        user.memberships.select_related("shop")
+        .filter(status="ACTIVE")
+        .order_by("id")
+        .first()
+        if user
+        else None
+    )
+    if not user or not membership:
         return err(
             "Wrong username or password.",
             "AUTHENTICATION_REQUIRED",
@@ -84,7 +96,7 @@ def login(request):
         )
 
     token, _ = Token.objects.get_or_create(user=user)
-    shop = user.membership.shop
+    shop = membership.shop
 
     return Response({
         "token": token.key,
@@ -103,15 +115,37 @@ def logout(request):
 
 @api_view(["GET"])
 def me(request):
-    shop = shop_of(request)
+    membership = resolve_workspace(request)
+    shop = membership.shop
+    memberships = (
+        request.user.memberships.select_related("shop")
+        .filter(status="ACTIVE")
+        .order_by("id")
+    )
+    email = request.user.email
+    if not email and hasattr(request.user, "clerk_identity"):
+        email = request.user.clerk_identity.email
 
     return Response({
         "username": request.user.username,
+        "email": email,
+        "role": membership.role,
+        "whatsapp_enabled": bool(_own_whatsapp(request)),
         "shop": {
             "id": shop.id,
             "name": shop.name,
+            "code": shop.code,
             "phone": shop.phone,
         },
+        "workspaces": [
+            {
+                "id": m.shop.id,
+                "name": m.shop.name,
+                "code": m.shop.code,
+                "role": m.role,
+            }
+            for m in memberships
+        ],
     })
 
 
@@ -561,6 +595,7 @@ def wa_status(request):
 
 
 @api_view(["POST"])
+@permission_classes([IsWorkspaceAdminOrOwner])
 def wa_connect(request):
     if not _own_whatsapp(request):
         return err(
@@ -584,6 +619,7 @@ def wa_connect(request):
 
 
 @api_view(["POST"])
+@permission_classes([IsWorkspaceAdminOrOwner])
 def wa_disconnect(request):
     if not _own_whatsapp(request):
         return err(
