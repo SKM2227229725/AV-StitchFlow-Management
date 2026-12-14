@@ -1,30 +1,24 @@
-
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { useT } from "@/lib/i18n";
+import { Avatar, Button, Card, EmptyState, ErrorState, PageHeader } from "@/components/ui";
 
-// Convert URLs in message text into safe clickable links.
-function renderMessage(body: string) {
+function renderMessage(body: string, shortenTracking = false) {
   const urlRegex = /https?:\/\/[^\s<>"']+/g;
   const parts = body.split(urlRegex);
   const urls = body.match(urlRegex) || [];
 
   return parts.flatMap((part, index) => {
     const elements: React.ReactNode[] = [];
-
-    if (part) {
-      elements.push(
-        <span key={`text-${index}`}>{part}</span>
-      );
-    }
+    if (part) elements.push(<span key={`text-${index}`}>{part}</span>);
 
     if (urls[index]) {
-      // Remove common punctuation accidentally included at URL end.
       const match = urls[index].match(/^(.*?)([.,!?;:)]*)$/);
       const url = match?.[1] || urls[index];
       const punctuation = match?.[2] || "";
+      const isTrack = shortenTracking && url.includes("/track/");
 
       elements.push(
         <a
@@ -32,21 +26,29 @@ function renderMessage(body: string) {
           href={url}
           target="_blank"
           rel="noopener noreferrer"
-          className="break-all font-medium text-blue-600 underline hover:text-blue-800"
+          className="break-all font-medium text-indigo-600 underline hover:text-indigo-700"
         >
-          {url}
+          {isTrack ? "Open tracking page" : url}
         </a>
       );
-
-      if (punctuation) {
-        elements.push(
-          <span key={`punctuation-${index}`}>{punctuation}</span>
-        );
-      }
+      if (punctuation) elements.push(<span key={`punctuation-${index}`}>{punctuation}</span>);
     }
-
     return elements;
   });
+}
+
+function formatTime(iso?: string): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+function formatDateLabel(iso?: string): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
 }
 
 export default function Inbox() {
@@ -62,32 +64,25 @@ export default function Inbox() {
 
   const refresh = useCallback(async () => {
     const c = await api("/conversations/").catch(() => null);
-
     if (c) {
       setConvs(c);
-      setSel((s: any) =>
-        s ? c.find((x: any) => x.id === s.id) || s : s
-      );
+      setSel((s: any) => (s ? c.find((x: any) => x.id === s.id) || s : s));
     }
   }, []);
 
   useEffect(() => {
     refresh();
-
     const h = setInterval(refresh, 5000);
     return () => clearInterval(h);
   }, [refresh]);
 
   useEffect(() => {
     if (!sel) return;
-
     const loadMessages = () =>
       api(`/conversations/${sel.id}/messages/`)
         .then(setMsgs)
         .catch(() => {});
-
     loadMessages();
-
     const h = setInterval(loadMessages, 4000);
     return () => clearInterval(h);
   }, [sel?.id]);
@@ -97,162 +92,215 @@ export default function Inbox() {
   }, [msgs.length]);
 
   const setMode = (mode: string) =>
-    api(`/conversations/${sel.id}/mode/`, {
-      body: { mode },
-    })
-      .then(refresh)
+    api(`/conversations/${sel.id}/mode/`, { body: { mode } })
+      .then((c) => {
+        setSel(c);
+        refresh();
+      })
       .catch((e) => setErr(e.message));
 
   async function send() {
-    if (!text.trim()) return;
-
+    if (!text.trim() || !sel) return;
     setErr("");
-
     try {
-      await api(`/conversations/${sel.id}/reply/`, {
+      const m = await api(`/conversations/${sel.id}/reply/`, {
         body: { text },
       });
-
       setText("");
-      refresh();
-
-      api(`/conversations/${sel.id}/messages/`).then(setMsgs);
+      setMsgs((ms) => [...ms, m]);
     } catch (e: any) {
       setErr(e.message);
     }
   }
 
+  let lastDate = "";
+
   return (
-    <div className="grid gap-3 md:grid-cols-[18rem_1fr]">
-      <div
-        className={`card max-h-[75vh] overflow-y-auto p-0 ${
-          sel ? "hidden md:block" : ""
-        }`}
-      >
-        {convs.length === 0 && (
-          <p className="p-4 text-slate-500">{t("noData")}</p>
-        )}
+    <div className="space-y-4">
+      <PageHeader
+        title={t("inbox")}
+        subtitle="Customer WhatsApp conversations and AI handoff."
+      />
 
-        {convs.map((c) => (
-          <button
-            key={c.id}
-            onClick={() => setSel(c)}
-            className={`block w-full border-b p-3 text-left ${
-              sel?.id === c.id ? "bg-indigo-50" : ""
-            }`}
-          >
-            <div className="flex justify-between">
-              <b>{c.customer_name || "+" + c.phone}</b>
+      {err && <ErrorState message={err} />}
 
-              {c.needs_attention && (
-                <span className="text-amber-600">⚠</span>
-              )}
-            </div>
-
-            <div className="truncate text-sm text-slate-500">
-              {c.last_message}
-            </div>
-
-            <span className="text-xs text-slate-400">
-              {c.mode === "AI" ? t("ai") : t("human")}
-            </span>
-          </button>
-        ))}
-      </div>
-
-      {sel ? (
-        <div className="card flex h-[75vh] flex-col p-0">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b p-3">
-            <div>
-              <button
-                className="mr-2 md:hidden"
-                onClick={() => setSel(null)}
-              >
-                ←
-              </button>
-
-              <b>{sel.customer_name || "+" + sel.phone}</b>
-
-              <span
-                className={`ml-2 rounded-full px-2 py-0.5 text-xs ${
-                  sel.mode === "AI"
-                    ? "bg-indigo-100 text-indigo-800"
-                    : "bg-amber-100 text-amber-800"
-                }`}
-              >
-                {sel.mode === "AI" ? t("ai") : t("human")}
-              </span>
-            </div>
-
-            {sel.mode === "AI" ? (
-              <button
-                className="btn-2"
-                onClick={() => setMode("HUMAN")}
-              >
-                {t("takeOver")}
-              </button>
-            ) : (
-              <button
-                className="btn"
-                onClick={() => setMode("AI")}
-              >
-                {t("resumeAi")}
-              </button>
-            )}
-          </div>
-
-          <div className="flex-1 space-y-2 overflow-y-auto bg-slate-50 p-3">
-            {msgs.map((m) => (
-              <div
-                key={m.id}
-                className={`flex ${
-                  m.direction === "OUT" ? "justify-end" : ""
-                }`}
-              >
-                <div
-                  className={`max-w-[80%] whitespace-pre-wrap break-words rounded-lg px-3 py-2 text-sm ${
-                    m.direction === "OUT"
-                      ? "bg-green-100"
-                      : "bg-white"
+      <Card className="overflow-hidden grid md:grid-cols-12 h-[calc(100vh-14rem)] min-h-[480px]">
+        {/* Conversation list */}
+        <div
+          className={`md:col-span-4 border-r border-slate-200 overflow-y-auto divide-y divide-slate-100 ${
+            sel ? "hidden md:block" : "block"
+          }`}
+        >
+          {convs.length === 0 ? (
+            <div className="p-6 text-center text-sm text-slate-500">{t("noData")}</div>
+          ) : (
+            convs.map((c) => {
+              const active = sel?.id === c.id;
+              const name = c.customer?.name || c.phone || "Customer";
+              const isHuman = c.mode === "HUMAN";
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => setSel(c)}
+                  className={`w-full text-left p-3.5 flex items-start gap-3 transition-colors duration-150 ${
+                    active ? "bg-indigo-50/70" : "hover:bg-slate-50"
                   }`}
                 >
-                  {renderMessage(m.body || "")}
-
-                  {m.direction === "OUT" && (
-                    <div className="text-right text-[10px] text-slate-500">
-                      {m.sender}
+                  <Avatar name={name} />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate text-sm font-medium text-slate-900">{name}</span>
+                      {c.needs_attention && (
+                        <span
+                          aria-label="Needs attention"
+                          className="h-2 w-2 shrink-0 rounded-full bg-amber-500"
+                        />
+                      )}
                     </div>
-                  )}
-                </div>
-              </div>
-            ))}
-
-            <div ref={end} />
-          </div>
-
-          {err && (
-            <p className="px-3 text-sm text-red-600">{err}</p>
+                    <p className="mt-0.5 truncate text-xs text-slate-500">
+                      {c.last_message || c.phone}
+                    </p>
+                    <div className="mt-1.5 flex items-center gap-1.5">
+                      <span
+                        className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                          isHuman
+                            ? "bg-amber-50 text-amber-800 border border-amber-200"
+                            : "bg-slate-100 text-slate-700"
+                        }`}
+                      >
+                        {isHuman ? "Human" : "AI Auto"}
+                      </span>
+                    </div>
+                  </div>
+                </button>
+              );
+            })
           )}
-
-          <div className="flex gap-2 border-t p-3">
-            <input
-              className="input"
-              placeholder={t("typeReply")}
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && send()}
-            />
-
-            <button className="btn" onClick={send}>
-              {t("send")}
-            </button>
-          </div>
         </div>
-      ) : (
-        <div className="card hidden text-slate-500 md:block">
-          {t("inbox")}
+
+        {/* Thread */}
+        <div
+          className={`md:col-span-8 flex flex-col min-h-0 bg-slate-50/50 ${
+            sel ? "flex" : "hidden md:flex"
+          }`}
+        >
+          {!sel ? (
+            <div className="flex-1 flex items-center justify-center p-6">
+              <EmptyState
+                title="Select a conversation"
+                description="Choose a customer from the list to view messages."
+              />
+            </div>
+          ) : (
+            <>
+              {/* Thread header */}
+              <div className="flex items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setSel(null)}
+                    aria-label="Back to conversations"
+                    className="md:hidden inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100"
+                  >
+                    ←
+                  </button>
+                  <Avatar name={sel.customer?.name || sel.phone || "C"} />
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-semibold text-slate-900">
+                      {sel.customer?.name || sel.phone}
+                    </div>
+                    <div className="text-xs text-slate-500 tabular-nums">{sel.phone}</div>
+                  </div>
+                </div>
+
+                {sel.mode === "HUMAN" ? (
+                  <Button size="sm" variant="secondary" onClick={() => setMode("AI")}>
+                    {t("resumeAi")}
+                  </Button>
+                ) : (
+                  <Button size="sm" variant="secondary" onClick={() => setMode("HUMAN")}>
+                    {t("takeOver")}
+                  </Button>
+                )}
+              </div>
+
+              {/* Messages */}
+              <div className="flex-1 overflow-y-auto p-4 space-y-3">
+                {msgs.map((m) => {
+                  const dateLabel = formatDateLabel(m.created_at);
+                  const showDate = dateLabel && dateLabel !== lastDate;
+                  if (dateLabel) lastDate = dateLabel;
+
+                  const isSystem = m.sender === "SYSTEM" || m.direction === "SYSTEM";
+                  const isIncoming = m.direction === "IN" || m.sender === "CUSTOMER";
+
+                  return (
+                    <div key={m.id} className="space-y-2">
+                      {showDate && (
+                        <div className="flex justify-center">
+                          <span className="rounded-full bg-slate-200/70 px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
+                            {dateLabel}
+                          </span>
+                        </div>
+                      )}
+
+                      {isSystem ? (
+                        <div className="mx-auto max-w-md rounded-lg border border-slate-200 bg-slate-100/80 px-3.5 py-2 text-center">
+                          <div className="text-[11px] font-medium text-slate-500">
+                            Automatic message
+                          </div>
+                          <div className="mt-0.5 text-xs text-slate-700 whitespace-pre-line">
+                            {renderMessage(m.body || "", true)}
+                          </div>
+                          <div className="mt-1 text-[10px] text-slate-400 tabular-nums">
+                            {formatTime(m.created_at)}
+                          </div>
+                        </div>
+                      ) : (
+                        <div className={`flex ${isIncoming ? "justify-start" : "justify-end"}`}>
+                          <div
+                            className={`max-w-[80%] rounded-lg px-3.5 py-2 text-sm ${
+                              isIncoming
+                                ? "border border-slate-200 bg-white text-slate-900"
+                                : "border border-indigo-200 bg-indigo-50 text-slate-900"
+                            }`}
+                          >
+                            <div className="whitespace-pre-line break-words">
+                              {renderMessage(m.body || "")}
+                            </div>
+                            <div className="mt-1 text-right text-[11px] text-slate-400 tabular-nums">
+                              {formatTime(m.created_at)}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+                <div ref={end} />
+              </div>
+
+              {/* Reply box */}
+              <div className="border-t border-slate-200 bg-white p-3 flex gap-2">
+                <input
+                  className="flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  placeholder={t("reply")}
+                  value={text}
+                  onChange={(e) => setText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      send();
+                    }
+                  }}
+                />
+                <Button onClick={send}>{t("send")}</Button>
+              </div>
+            </>
+          )}
         </div>
-      )}
+      </Card>
     </div>
   );
 }

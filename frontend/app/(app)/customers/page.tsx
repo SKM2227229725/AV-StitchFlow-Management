@@ -1,28 +1,166 @@
 "use client";
+
 import { useCallback, useEffect, useState } from "react";
 import { api, isValidMobile } from "@/lib/api";
 import { useT } from "@/lib/i18n";
+import {
+  Avatar,
+  Button,
+  Column,
+  EmptyState,
+  ErrorState,
+  Input,
+  Modal,
+  PageHeader,
+  Skeleton,
+  Table,
+} from "@/components/ui";
 
 export default function Customers() {
-  const { t } = useT(); const [rows, setRows] = useState<any[] | null>(null); const [q, setQ] = useState("");
-  const [f, setF] = useState({ name: "", mobile: "+91", address: "" }); const [msg, setMsg] = useState("");
-  const load = useCallback(() => api(`/customers/?q=${encodeURIComponent(q)}`).then(setRows).catch(() => setRows([])), [q]);
-  useEffect(() => { const h = setTimeout(load, 250); return () => clearTimeout(h); }, [load]);
-  async function add() {
+  const { t } = useT();
+  const [rows, setRows] = useState<any[] | null>(null);
+  const [err, setErr] = useState("");
+  const [q, setQ] = useState("");
+  const [modalOpen, setModalOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [f, setF] = useState({ name: "", mobile: "+91", address: "" });
+  const [msg, setMsg] = useState("");
+
+  const load = useCallback(() => {
+    setErr("");
+    return api(`/customers/?q=${encodeURIComponent(q)}`)
+      .then(setRows)
+      .catch((e) => {
+        setErr(e.message || "Failed to load customers");
+        setRows([]);
+      });
+  }, [q]);
+
+  useEffect(() => {
+    const h = setTimeout(load, 250);
+    return () => clearTimeout(h);
+  }, [load]);
+
+  async function add(e: React.FormEvent) {
+    e.preventDefault();
     setMsg("");
-    if (!f.name.trim() || !isValidMobile(f.mobile)) return setMsg(t("mobile"));
-    try { await api("/customers/", { body: f }); setF({ name: "", mobile: "+91", address: "" }); load(); } catch (e: any) { setMsg(e.message); }
+    if (!f.name.trim() || !isValidMobile(f.mobile)) {
+      return setMsg(t("mobile"));
+    }
+    setSaving(true);
+    try {
+      await api("/customers/", { body: f });
+      setF({ name: "", mobile: "+91", address: "" });
+      setModalOpen(false);
+      load();
+    } catch (err: any) {
+      setMsg(err.message);
+    } finally {
+      setSaving(false);
+    }
   }
+
+  const columns: Column<any>[] = [
+    {
+      key: "name",
+      header: t("name"),
+      render: (c) => (
+        <div className="flex items-center gap-3">
+          <Avatar name={c.name} />
+          <div className="min-w-0">
+            <div className="font-medium text-slate-900 truncate">{c.name}</div>
+            {c.address && <div className="text-xs text-slate-500 truncate">{c.address}</div>}
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: "mobile",
+      header: t("mobile"),
+      render: (c) => <span className="text-slate-700 tabular-nums">{c.mobile}</span>,
+    },
+    {
+      key: "orders",
+      header: t("orders"),
+      className: "text-right",
+      render: (c) => {
+        const count = Number(c.orders_count || 0);
+        return (
+          <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-xs font-medium tabular-nums text-slate-700">
+            {count} {count === 1 ? "order" : "orders"}
+          </span>
+        );
+      },
+    },
+  ];
+
   return (
-    <div className="space-y-4">
-      <div className="card grid gap-3 sm:grid-cols-4">
-        <input className="input" placeholder={t("name")} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
-        <input className="input" inputMode="tel" placeholder={t("mobile")} value={f.mobile} onChange={(e) => setF({ ...f, mobile: e.target.value })} />
-        <input className="input" placeholder={t("address")} value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} />
-        <button className="btn" onClick={add}>{t("add")}</button>{msg && <p className="text-sm text-red-600 sm:col-span-4">{msg}</p>}</div>
-      <input className="input" placeholder={t("search")} value={q} onChange={(e) => setQ(e.target.value)} />
-      <div className="card p-0">{rows === null ? <p className="p-4">…</p> : rows.length === 0 ? <p className="p-4 text-slate-500">{t("noData")}</p> : rows.map((c) => (
-        <div key={c.id} className="flex justify-between border-b p-3 last:border-0"><span><b>{c.name}</b><br /><span className="text-sm text-slate-500">{c.mobile} {c.address && "· " + c.address}</span></span><span className="text-sm text-slate-500">{c.orders_count} {t("orders")}</span></div>))}</div>
+    <div className="space-y-5">
+      <PageHeader
+        title={t("customers")}
+        subtitle="Manage customer profiles and contact numbers."
+        action={<Button onClick={() => setModalOpen(true)}>Add customer</Button>}
+      />
+
+      <Input
+        placeholder={t("search")}
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+        aria-label={t("search")}
+      />
+
+      {err && <ErrorState message={err} onRetry={load} />}
+
+      {rows === null ? (
+        <div className="space-y-2">
+          <Skeleton className="h-14 w-full" />
+          <Skeleton className="h-14 w-full" />
+          <Skeleton className="h-14 w-full" />
+        </div>
+      ) : rows.length === 0 ? (
+        <EmptyState
+          title={t("noData")}
+          action={
+            <Button size="sm" onClick={() => setModalOpen(true)}>
+              Add customer
+            </Button>
+          }
+        />
+      ) : (
+        <Table columns={columns} data={rows} keyExtractor={(c) => c.id} />
+      )}
+
+      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title="Add customer">
+        <form onSubmit={add} className="space-y-4">
+          <Input
+            label={t("name")}
+            required
+            value={f.name}
+            onChange={(e) => setF({ ...f, name: e.target.value })}
+          />
+          <Input
+            label={t("mobile")}
+            inputMode="tel"
+            required
+            value={f.mobile}
+            onChange={(e) => setF({ ...f, mobile: e.target.value })}
+          />
+          <Input
+            label={t("address")}
+            value={f.address}
+            onChange={(e) => setF({ ...f, address: e.target.value })}
+          />
+          {msg && <p className="text-xs text-red-600">{msg}</p>}
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" variant="secondary" onClick={() => setModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" loading={saving}>
+              {t("add")}
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }
