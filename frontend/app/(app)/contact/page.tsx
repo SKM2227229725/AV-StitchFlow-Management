@@ -70,6 +70,7 @@ export default function ContactPage() {
               <Input
                 label="Name"
                 name="name"
+                placeholder="Your name"
                 required
                 value={form.name}
                 onChange={handleChange}
@@ -78,6 +79,7 @@ export default function ContactPage() {
                 label="Email"
                 name="email"
                 type="email"
+                placeholder="you@example.com"
                 required
                 value={form.email}
                 onChange={handleChange}
@@ -89,12 +91,14 @@ export default function ContactPage() {
                 label="Phone"
                 name="phone"
                 inputMode="tel"
+                placeholder="+91 98765 43210"
                 value={form.phone}
                 onChange={handleChange}
               />
               <Input
                 label="Subject"
                 name="subject"
+                placeholder="How can we help?"
                 required
                 value={form.subject}
                 onChange={handleChange}
@@ -105,6 +109,7 @@ export default function ContactPage() {
               label="Message"
               name="message"
               rows={4}
+              placeholder="Describe your question or issue..."
               required
               value={form.message}
               onChange={handleChange}
@@ -132,10 +137,14 @@ export default function ContactPage() {
         <Card className="p-5 h-fit space-y-4">
           <h2 className="text-sm font-semibold text-slate-900">Support</h2>
           <div className="space-y-3 text-sm text-slate-600">
-            <div>
-              <div className="text-xs font-medium text-slate-500">Email</div>
-              <div className="mt-0.5 text-slate-900">support@avstitchflow.com</div>
-            </div>
+            {process.env.NEXT_PUBLIC_SUPPORT_EMAIL && (
+              <div>
+                <div className="text-xs font-medium text-slate-500">Email</div>
+                <div className="mt-0.5 text-slate-900">
+                  {process.env.NEXT_PUBLIC_SUPPORT_EMAIL}
+                </div>
+              </div>
+            )}
             <div>
               <div className="text-xs font-medium text-slate-500">Response time</div>
               <div className="mt-0.5 text-slate-900">Within 1 business day</div>

@@ -63,7 +63,7 @@ export default function Customers() {
   const columns: Column<any>[] = [
     {
       key: "name",
-      header: t("name"),
+      header: "Customer",
       render: (c) => (
         <div className="flex items-center gap-3">
           <Avatar name={c.name} />
@@ -76,12 +76,12 @@ export default function Customers() {
     },
     {
       key: "mobile",
-      header: t("mobile"),
+      header: "Mobile",
       render: (c) => <span className="text-slate-700 tabular-nums">{c.mobile}</span>,
     },
     {
       key: "orders",
-      header: t("orders"),
+      header: "Orders",
       className: "text-right",
       render: (c) => {
         const count = Number(c.orders_count || 0);

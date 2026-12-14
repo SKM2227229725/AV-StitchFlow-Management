@@ -19,11 +19,3 @@
     }
   }
 }
-
-@layer components {
-  .btn { @apply inline-flex items-center justify-center rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50; }
-  .btn-2 { @apply inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50; }
-  .input { @apply w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-base; }
-  .card { @apply rounded-xl border border-slate-200 bg-white p-4 shadow-sm; }
-  .lbl { @apply mb-1 block text-sm font-medium text-slate-700; }
-}
