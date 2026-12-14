@@ -1,7 +1,20 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import {
+  Avatar,
+  Button,
+  Card,
+  Column,
+  ConfirmDialog,
+  ErrorState,
+  Input,
+  PageHeader,
+  Select,
+  Skeleton,
+  Table,
+} from "@/components/ui";
 
 interface Member {
   id: number;
@@ -12,6 +25,12 @@ interface Member {
   status: string;
 }
 
+const ROLE_LABEL: Record<string, string> = {
+  OWNER: "Owner",
+  ADMIN: "Admin",
+  STAFF: "Staff",
+};
+
 export default function MembersPage() {
   const [members, setMembers] = useState<Member[]>([]);
   const [myRole, setMyRole] = useState<string>("");
@@ -20,8 +39,9 @@ export default function MembersPage() {
   const [inviteToken, setInviteToken] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [confirmRemove, setConfirmRemove] = useState<Member | null>(null);
 
-  async function load() {
+  const load = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
@@ -34,11 +54,11 @@ export default function MembersPage() {
     } finally {
       setLoading(false);
     }
-  }
+  }, []);
 
   useEffect(() => {
     load();
-  }, []);
+  }, [load]);
 
   async function sendInvite(e: React.FormEvent) {
     e.preventDefault();
@@ -72,89 +92,132 @@ export default function MembersPage() {
     setError("");
     try {
       await api(`/workspaces/members/${memberId}/`, { method: "DELETE" });
+      setConfirmRemove(null);
       await load();
     } catch (err: any) {
       setError(err?.message || "Failed to remove member");
     }
   }
 
-  if (loading) return <div className="p-6 text-sm text-slate-500">Loading members...</div>;
+  const columns: Column<Member>[] = [
+    {
+      key: "member",
+      header: "Member",
+      render: (m) => (
+        <div className="flex items-center gap-3">
+          <Avatar name={m.email || m.username} />
+          <div className="min-w-0">
+            <div className="truncate font-medium text-slate-900">
+              {m.email || m.username}
+            </div>
+            <div className="text-xs text-slate-500">{ROLE_LABEL[m.role] || m.role}</div>
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: "status",
+      header: "Status",
+      render: (m) => (
+        <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-xs font-medium text-slate-700">
+          {m.status === "ACTIVE" ? "Active" : m.status}
+        </span>
+      ),
+    },
+    {
+      key: "actions",
+      header: "Role",
+      className: "text-right",
+      render: (m) => {
+        const canEdit = myRole === "OWNER" || (myRole === "ADMIN" && m.role !== "OWNER");
+        if (!canEdit) {
+          return <span className="text-xs text-slate-500">{ROLE_LABEL[m.role] || m.role}</span>;
+        }
+        return (
+          <div className="inline-flex items-center justify-end gap-2">
+            <select
+              aria-label={`Role for ${m.email || m.username}`}
+              value={m.role}
+              onChange={(e) => changeRole(m.id, e.target.value)}
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            >
+              <option value="STAFF">Staff</option>
+              <option value="ADMIN">Admin</option>
+              {myRole === "OWNER" && <option value="OWNER">Owner</option>}
+            </select>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="text-red-600 hover:bg-red-50 hover:text-red-700"
+              onClick={() => setConfirmRemove(m)}
+            >
+              Remove
+            </Button>
+          </div>
+        );
+      },
+    },
+  ];
 
   return (
-    <div className="max-w-3xl mx-auto p-6 space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold text-slate-900">Staff & Members</h1>
-        <p className="text-sm text-slate-500">Manage workspace access and roles.</p>
-      </div>
+    <div className="space-y-6">
+      <PageHeader
+        title="Members"
+        subtitle="Manage workspace access and roles."
+      />
 
-      {error && <div className="rounded-lg bg-red-50 border border-red-200 p-3 text-sm text-red-700">{error}</div>}
+      {error && <ErrorState message={error} onRetry={load} />}
 
-      <form onSubmit={sendInvite} className="bg-white border border-slate-200 rounded-xl p-4 flex flex-wrap gap-3 items-end">
-        <div className="flex-1 min-w-[200px]">
-          <label className="block text-xs font-medium text-slate-600 mb-1">Invite by email</label>
-          <input
-            type="email"
-            required
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="staff@example.com"
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-          />
-        </div>
-        <div>
-          <label className="block text-xs font-medium text-slate-600 mb-1">Role</label>
-          <select
-            value={role}
-            onChange={(e) => setRole(e.target.value as "ADMIN" | "STAFF")}
-            className="rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
-          >
-            <option value="STAFF">Staff</option>
-            <option value="ADMIN">Admin</option>
-          </select>
-        </div>
-        <button
-          type="submit"
-          className="rounded-lg bg-indigo-600 text-white px-4 py-2 text-sm font-medium hover:bg-indigo-700"
-        >
-          Invite
-        </button>
-      </form>
+      <Card className="p-5">
+        <form onSubmit={sendInvite} className="flex flex-wrap items-end gap-3">
+          <div className="flex-1 min-w-[220px]">
+            <Input
+              label="Invite by email"
+              type="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="staff@example.com"
+            />
+          </div>
+          <div className="w-36">
+            <Select
+              label="Role"
+              value={role}
+              onChange={(e) => setRole(e.target.value as "ADMIN" | "STAFF")}
+            >
+              <option value="STAFF">Staff</option>
+              <option value="ADMIN">Admin</option>
+            </Select>
+          </div>
+          <Button type="submit">Invite</Button>
+        </form>
+      </Card>
 
       {inviteToken && (
-        <div className="rounded-lg bg-indigo-50 border border-indigo-200 p-3 text-xs text-indigo-900 break-all">
+        <div className="rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-3 text-xs text-indigo-900 break-all">
           Invitation token created: <span className="font-mono font-semibold">{inviteToken}</span>
         </div>
       )}
 
-      <div className="bg-white border border-slate-200 rounded-xl divide-y divide-slate-100">
-        {members.map((m) => (
-          <div key={m.id} className="p-4 flex items-center justify-between gap-4">
-            <div>
-              <div className="text-sm font-medium text-slate-900">{m.email || m.username}</div>
-              <div className="text-xs text-slate-500">{m.role} · {m.status}</div>
-            </div>
-            {(myRole === "OWNER" || (myRole === "ADMIN" && m.role !== "OWNER")) && (
-              <div className="flex items-center gap-2">
-                <select
-                  value={m.role}
-                  onChange={(e) => changeRole(m.id, e.target.value)}
-                  className="rounded-lg border border-slate-300 px-2 py-1 text-xs bg-white"
-                >
-                  <option value="STAFF">STAFF</option>
-                  <option value="ADMIN">ADMIN</option>
-                  {myRole === "OWNER" && <option value="OWNER">OWNER</option>}
-                </select>
-                <button
-                  onClick={() => removeMember(m.id)}
-                  className="text-xs text-red-600 hover:underline px-2 py-1"
-                >
-                  Remove
-                </button>
-              </div>
-            )}
-          </div>
-        ))}
-      </div>
+      {loading ? (
+        <div className="space-y-2">
+          <Skeleton className="h-14 w-full" />
+          <Skeleton className="h-14 w-full" />
+        </div>
+      ) : (
+        <Table columns={columns} data={members} keyExtractor={(m) => m.id} />
+      )}
+
+      <ConfirmDialog
+        open={Boolean(confirmRemove)}
+        onClose={() => setConfirmRemove(null)}
+        onConfirm={() => confirmRemove && removeMember(confirmRemove.id)}
+        title="Remove member"
+        message={`Remove ${confirmRemove?.email || confirmRemove?.username || "this member"} from the workspace?`}
+        confirmLabel="Remove"
+        danger
+      />
     </div>
   );
 }
