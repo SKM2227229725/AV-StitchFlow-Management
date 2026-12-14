@@ -17,8 +17,15 @@ import {
   Table,
 } from "@/components/ui";
 
+function formatDate(d?: string): string {
+  if (!d) return "—";
+  const dt = new Date(d + "T00:00:00");
+  if (Number.isNaN(dt.getTime())) return d;
+  return dt.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+}
+
 function DueMarker({ dueDate, status }: { dueDate?: string; status: string }) {
-  if (!dueDate || status === "DELIVERED") return null;
+  if (!dueDate || status === "READY" || status === "DELIVERED") return null;
   const today = new Date().toISOString().slice(0, 10);
   if (dueDate < today) {
     return (
@@ -102,7 +109,7 @@ export default function Dashboard() {
       render: (o) => (
         <span className="font-medium text-slate-900 tabular-nums">
           {o.number}
-          <DueMarker dueDate={o.due_date} status={o.status} />
+          <DueMarker dueDate={o.expected_delivery} status={o.status} />
         </span>
       ),
     },
@@ -115,7 +122,7 @@ export default function Dashboard() {
       key: "due",
       header: "Due date",
       render: (o) => (
-        <span className="text-slate-500 tabular-nums">{o.due_date || "—"}</span>
+        <span className="text-slate-500 tabular-nums">{formatDate(o.expected_delivery)}</span>
       ),
     },
     {
@@ -144,10 +151,10 @@ export default function Dashboard() {
             href={c.href}
             className="rounded-lg border border-slate-200 bg-white p-4 transition-colors duration-150 hover:border-slate-300 hover:bg-slate-50/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
           >
-            <div className="text-2xl font-semibold tabular-nums text-slate-900">
+            <div className="text-[28px] leading-tight font-semibold tabular-nums text-slate-900">
               {c.value}
             </div>
-            <div className="mt-0.5 text-xs text-slate-500">{t(c.key)}</div>
+            <div className="mt-1 text-[13px] text-slate-500">{t(c.key)}</div>
           </Link>
         ))}
       </div>
